@@ -2,86 +2,147 @@
 
 A local document content search engine being built incrementally in C++17.
 
-## Current scope: Phase 1
+Phase 2 source code is in place: recursive file discovery and TXT, PDF, and
+DOCX text extraction. The Windows build succeeds, but runtime verification is
+blocked by Windows Application Control. Search and indexing are not available.
 
-The project contains a CMake build, a runnable console executable, module
-folders, and a CTest startup smoke test. Document scanning, extraction, indexing,
-search, ranking, and persistence are not implemented yet.
+## Build on Windows
 
-## Build and run
+Prerequisites: CMake 3.20+, Git, a C++17 compiler, and Poppler's `pdftotext`.
+This machine uses WinLibs GCC and the Poppler Windows package:
 
-Prerequisites: CMake 3.20 or newer and a C++17 compiler (MSVC, GCC, or Clang).
-
-```sh
-cmake -S . -B build
-cmake --build build --config Debug
-ctest --test-dir build -C Debug --output-on-failure
+```powershell
+winget install --id Kitware.CMake --exact
+winget install --id BrechtSanders.WinLibs.POSIX.UCRT --exact
+winget install --id oschwartz10612.Poppler --exact
 ```
 
-Run `build/Debug/findex.exe` with a Visual Studio generator on Windows.
-With a single-configuration generator, run `build/findex.exe` on Windows
-or `./build/findex` on Linux/macOS.
-
-Expected output:
-
-```text
-Findex 0.1.0 - local document search engine
-Phase 1: project initialization complete.
-Document indexing and search are planned for later phases.
-```
-
-## Layout
-
-- `include/core/`: shared document, search-result, and posting types.
-- `include/` and `src/` module folders: extraction, processing, indexing,
-  search, storage, and utilities.
-- `src/main.cpp`: console entry point.
-- `tests/`: future GoogleTest unit tests.
-- `data/`: future sample documents.
-- `docs/architecture.md`: module responsibilities and learning notes.
-
-Empty folders contain `.gitkeep` files so Git preserves the structure.
-Headers and implementations will be added when each module is implemented;
-there are no placeholder APIs pretending to provide search functionality.
-
-## Development phases
-
-1. Project initialization (this phase).
-2. Recursive file scanning and TXT, PDF, DOCX extraction.
-3. Tokenization, normalization, and stop-word handling.
-4. Positional inverted index.
-5. Keyword, phrase, and Boolean queries.
-6. Relevance ranking and snippets.
-7. SQLite persistence and incremental updates.
-8. Benchmarks, optimization, and final documentation.
-
-GoogleTest will be introduced with testable module behavior in Phase 2.
-The Phase 1 check runs the real executable via CTest, without downloading
-unused dependencies. SQLite and extraction libraries will be added in their
-respective phases. No performance claims have been measured yet.
-
-Phase 2 requires approval before implementation.
-
-## Windows GCC build (used on this machine)
-
-CMake and WinLibs GCC were installed for the current user through WinGet.
-Open a new terminal after installation so its PATH includes the tools.
+Open a new terminal after installation so PATH includes the installed tools.
 
 ```powershell
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-.\build\findex.exe
+cmake --build build -j 4
 ctest --test-dir build --output-on-failure
+.\build\findex.exe scan .\data\samples
+.\build\findex.exe extract .\data\samples
 ```
 
-## Verification status (2026-12-10)
+For Visual Studio, use a separate build directory with its generator and add
+`--config Debug` to the build command and `-C Debug` to CTest. The executable
+will be under `build-vs/Debug/`.
 
-- CMake 4.4.4 configured and generated the project successfully.
-- GCC 16.2.0 compiled and linked the Debug executable successfully.
-- Windows Application Control blocked `build/findex.exe` from launching.
-- CTest discovered the startup test, but reported it as **Not Run** because
-  the operating system prevented process creation. No runtime test passed.
+## Build on Linux/macOS
 
-Phase 1 runtime verification remains incomplete until the executable can run
-in an environment whose application policy permits it. The startup output
-shown above is expected output, not captured execution output.
+Install a C++17 compiler, Git, CMake, and Poppler utilities through your package
+manager (`poppler-utils` on Debian/Ubuntu or `poppler` with Homebrew).
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j 4
+ctest --test-dir build --output-on-failure
+./build/findex extract ./data/samples
+```
+
+Linux/macOS build and runtime paths have not been verified in this workspace.
+
+CMake downloads pinned source revisions of miniz 3.1.0, pugixml 1.15, and
+GoogleTest 1.17.0 on the first configuration. Subsequent builds reuse them in
+`build/_deps`. Use `-DBUILD_TESTING=OFF` to omit GoogleTest and tests.
+If Poppler is outside PATH, configure with
+`-DFINDEX_PDFTOTEXT="C:/path/to/pdftotext.exe"` (or its Unix absolute path).
+The selected path is embedded in the build; reconfigure if Poppler moves.
+Keep its accompanying libraries and data installed.
+
+## Commands
+
+- `findex --help`: show usage.
+- `findex scan <directory>`: recursively list supported regular files with
+  absolute paths, normalized extensions, and sizes.
+- `findex extract <directory>`: print extracted text and warnings for each
+  discovered file, continuing after individual extraction failures.
+
+Quote directory names containing spaces. Exit status is 0 for success,
+1 for scan/extraction errors, and 2 for invalid arguments. An empty directory
+is valid. A bad root directory is an error. Symbolic links are skipped.
+Metadata also contains each file's modification time for future indexing.
+
+## Supported content and limits
+
+| Format | Extraction approach | Boundaries |
+| --- | --- | --- |
+| TXT | Standard C++ streams; UTF-8 validation and BOM-based UTF-16 decoding | UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM; legacy encodings are rejected |
+| PDF | Poppler `pdftotext`, launched directly without a shell | Text-based PDFs; no OCR or password entry; layout/reading order depend on Poppler |
+| DOCX | miniz reads `word/document.xml`; pugixml parses its XML | Main document body, paragraphs, runs, tabs, breaks, and tables; not headers, footers, notes, drawings, or embedded files |
+
+DOCX extraction handles transitional and strict WordprocessingML namespaces,
+XML entities, and whitespace-only text runs. Tracked deletions and field
+instructions are excluded. Table cells are separated by tabs, and paragraphs
+by newlines; this is plain text extraction, not visual layout reconstruction.
+
+Default limits: 64 MiB input per file, 32 MiB extracted text or uncompressed
+DOCX document XML, and 30 seconds per PDF process. XML traversal is limited to
+256 levels. These are configurable through `ExtractionOptions`. The PDF output
+file is checked while the process runs and again while reading it; it is not a
+hard operating-system memory or disk quota. Temporary PDF output is removed
+through RAII. No source documents are modified.
+
+An empty document returns a warning. An image-only PDF requires OCR, which is
+outside Phase 2. Corrupt, unreadable, unsupported, or oversized files return
+errors through `ExtractionResult` instead of terminating the batch.
+
+## Tests and fixtures
+
+`tests/test_phase2.cpp` contains scanner, encoding, DOCX, PDF, and error-path
+GoogleTests. CTest also checks help output and extraction of the three samples.
+Symlink tests skip if the OS denies link creation. The unreadable-directory
+case is POSIX-only and skips when the user can bypass permissions.
+
+The three files under `data/samples/` are small, locally authored fixtures.
+Blank and password-protected PDF fixtures live under `tests/fixtures/`.
+To regenerate fixtures, install Python packages `python-docx`, `reportlab`, and
+`pypdf`, then run `python scripts/generate_fixtures.py`. Python is only needed
+for fixture generation, not to build or run Findex.
+
+## Verification status
+
+- Windows configuration and compilation succeeded using CMake 4.4.4 and GCC 16.2.0.
+- Both the application and GoogleTest executable linked successfully.
+- Windows Application Control prevented these executables from starting.
+- CTest discovered three test entries, but all were **Not Run**; no C++ runtime
+  tests are claimed as passing.
+
+Run the commands above once execution is permitted by the machine's application
+policy. Phase 2 is not marked verified until those tests pass. Codex tool
+approvals and Windows Application Control are separate permissions systems.
+
+## Project structure and learning notes
+
+See [architecture](docs/architecture.md) for responsibilities, C++ concepts,
+complexity, and the rationale for the extraction dependencies.
+
+- `include/core/Document.h`: common document, metadata, and issue values.
+- `include/utils/` and `src/utils/`: scanner and process runner.
+- `include/extraction/` and `src/extraction/`: format dispatch and extraction.
+- `src/main.cpp`: command-line argument handling and batch presentation.
+- `tests/`: GoogleTest coverage and error-case fixtures.
+- `data/samples/`: TXT, PDF, and DOCX examples.
+- `cmake/Config.h.in`: configured Poppler executable path.
+
+## Roadmap
+
+1. Project initialization.
+2. File scanning and document extraction (source/build done; runtime verification blocked).
+3. Text processing and normalization.
+4. Positional inverted indexing.
+5. Keyword, phrase, and Boolean search.
+6. Ranking and snippets.
+7. SQLite persistence and updates.
+8. Benchmarks, optimization, and final documentation.
+
+Phase 3 has not started. No search or performance claims are made yet.
+
+Fixture review: both pages of the sample PDF were rendered and visually
+inspected, and standalone Poppler extraction recovered their text. This checks
+the fixture and external utility, not the blocked C++ extraction code. The
+DOCX fixture was generated with python-docx; its visual rendering remains
+unverified because the document renderer could not find LibreOffice.

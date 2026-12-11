@@ -1,0 +1,2 @@
+#pragma once
+#define FINDEX_DEFAULT_PDFTOTEXT R"findex(@FINDEX_PDFTOTEXT@)findex"

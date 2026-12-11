@@ -1,0 +1,23 @@
+file(MAKE_DIRECTORY "${TEST_ROOT}")
+file(WRITE "${TEST_ROOT}/good.txt" "Surviving document")
+file(WRITE "${TEST_ROOT}/bad.docx" "Not a ZIP")
+execute_process(COMMAND "${FINDEX}" extract "${TEST_ROOT}"
+    RESULT_VARIABLE code OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+if(NOT code EQUAL 1)
+    message(FATAL_ERROR "Mixed batch must return 1, got ${code}: ${errors}")
+endif()
+string(FIND "${output}" "Surviving document" found)
+string(FIND "${output}" "Extracted: 1; failed: 1" summary)
+if(found EQUAL -1 OR summary EQUAL -1)
+    message(FATAL_ERROR "Batch did not continue after bad document: ${output} ${errors}")
+endif()
+execute_process(COMMAND "${FINDEX}" scan "${TEST_ROOT}/missing"
+    RESULT_VARIABLE code OUTPUT_QUIET ERROR_QUIET)
+if(NOT code EQUAL 1)
+    message(FATAL_ERROR "Invalid directory must return 1, got ${code}")
+endif()
+execute_process(COMMAND "${FINDEX}" unknown
+    RESULT_VARIABLE code OUTPUT_QUIET ERROR_QUIET)
+if(NOT code EQUAL 2)
+    message(FATAL_ERROR "Invalid command must return 2, got ${code}")
+endif()

@@ -1,0 +1,3 @@
+Findex TXT sample
+Java multithreading and C++ document search.
+Unicode: café.

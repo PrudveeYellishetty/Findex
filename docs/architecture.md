@@ -1,47 +1,89 @@
 # Findex architecture
 
-## Intended data flow
+## Current data flow
 
-Directory -> FileScanner -> DocumentExtractor -> TextProcessor -> InvertedIndex
+`main -> FileScanner -> DocumentInfo[] -> DocumentExtractor -> Document`
 
-Query -> QueryParser -> SearchEngine -> Ranker -> displayed SearchResult
+`FileScanner::scan` walks a directory tree and returns both supported files and
+per-path issues. A vector acts as a stack of directories still to visit. This
+avoids deep C++ recursion and allows inaccessible subdirectories to be reported
+while other directories continue. It skips symlinks to avoid link cycles and
+sorts results by path for predictable output.
 
-IndexManager will coordinate indexing; DatabaseManager will persist and restore
-metadata and index data through SQLite. Extraction and database libraries will
-support the application; the search algorithms will be implemented in C++.
+`FileScanner::inspect` collects an absolute path, filename, lower-case extension,
+byte size, and last-modified time. The extractor inspects the file again because
+files can change between discovery and extraction; Phase 2 is not an atomic
+filesystem snapshot.
 
-## Responsibilities
+`DocumentExtractor::extract` dispatches by extension and returns an
+`ExtractionResult`. On success, its `std::optional<Document>` contains metadata
+and UTF-8 text. On failure, the optional is empty and `error` describes why.
+Empty readable documents succeed with a warning. The command-line loop handles
+each result independently, so one corrupt file does not abort the batch.
 
-| Module | Responsibility |
+## Extraction decisions
+
+TXT uses `std::ifstream` in binary mode. Bounded reads detect I/O errors and
+avoid unbounded allocations. UTF-8 is validated. A UTF-8 BOM is removed, and
+BOM-marked UTF-16 is decoded with explicit surrogate-pair checks. Whitespace
+and punctuation are preserved for the later text-processing phase.
+
+DOCX is a ZIP package. miniz decompresses only `word/document.xml` in memory,
+so archive paths are never written to the filesystem. pugixml builds a DOM;
+traversal recognizes WordprocessingML namespaces, even with different prefixes.
+It gathers text from the body and inserts paragraph, line, and cell separators.
+DTD declarations are rejected and XML/text size and traversal-depth limits are
+checked. Main-body extraction intentionally omits headers, footers, notes, and
+embedded documents. No regex-based XML parsing is used.
+
+PDF uses Poppler's `pdftotext` utility. Linking Poppler C++ directly would avoid
+process startup overhead but adds compiler/ABI and dependency setup complexity
+on Windows. A direct utility invocation provides a practical Phase 2 boundary:
+Windows uses `CreateProcessW` with quoted arguments; POSIX uses `fork/execv`.
+Neither path invokes a command shell. The helper enforces a deadline, checks
+output size, and reports unsuccessful exits. Its output lives in a unique
+RAII-owned temporary directory. This has per-document process overhead and
+requires the external Poppler installation at runtime.
+
+Sources: [Poppler command documentation](https://manpages.debian.org/bookworm/poppler-utils/pdftotext.1.en.html),
+[Poppler Windows packaging](https://github.com/oschwartz10612/poppler-windows),
+[miniz](https://github.com/richgel999/miniz), and
+[pugixml manual](https://pugixml.org/docs/manual.html).
+
+## Important C++ concepts
+
+- Value types (`DocumentInfo`, `Document`, `FileIssue`) own their data. No manual
+  shared ownership or long-lived raw pointers are needed.
+- `std::filesystem::path` represents native paths; the Windows entry point uses
+  wide arguments and converts displayed text to UTF-8.
+- `std::vector` stores scan results, pending directories, and error lists.
+- RAII closes file streams, releases ZIP reader state and Windows process handles,
+  and cleans up temporary files when scope ends, including exception paths.
+- Exceptions from file/parsing operations are caught at the extraction boundary
+  and converted to a result. Scanner errors use `std::error_code` where possible.
+- `const` methods communicate that scanning and extraction do not change the
+  configured scanner/extractor state.
+- CMake builds a reusable `findex_core` library used by both the CLI and tests.
+  Exact C++17 mode avoids compiler-default differences such as C++20 `char8_t`.
+
+## Complexity
+
+Scanning visits filesystem entries once, then sorts F supported files:
+O(E + F log F) time, excluding filesystem latency. Stored metadata and pending
+directories consume O(F + D) memory. TXT decoding is O(B) in file bytes.
+DOCX reads the archive and XML into memory and visits the XML tree; limits bound
+input/XML sizes. Namespace lookup adds work proportional to nesting depth,
+which is capped at 256. PDF time and memory depend on Poppler and document
+complexity. These are algorithmic descriptions, not measured benchmarks.
+
+## Later modules
+
+| Module | Planned responsibility |
 | --- | --- |
-| core | Shared value types such as Document, SearchResult, and IndexEntry |
-| utils | File discovery and filesystem metadata |
-| extraction | Read TXT, PDF, and DOCX into a common document representation |
-| processing | Convert extracted text into normalized tokens |
-| indexing | Register documents and map terms to documents and word positions |
-| search | Parse queries, retrieve candidates, and rank results |
-| storage | Save and restore data using SQLite |
+| processing | Tokenization, normalization, stop words |
+| indexing | Document registration and term/document/position mapping |
+| search | Query parsing, candidate retrieval, and ranking |
+| storage | SQLite persistence and index restoration |
 
-Public interfaces belong in `include/`; implementations belong in `src/`.
-The entry point stays small and will delegate behavior to modules as they arrive.
-These are planned boundaries, not implemented features in Phase 1.
-
-## Phase 1 learning notes
-
-`main()` is the executable's entry point. It writes a startup message through
-`std::cout` and returns zero to report successful execution to the operating
-system. No dynamic allocation or shared state is necessary in this phase.
-
-CMake generates build files; the compiler translates C++ into object code and
-the linker produces the executable. `add_executable` declares the target and
-its source files. `target_compile_features` requires C++17 for that target;
-`CXX_EXTENSIONS OFF` avoids reliance on compiler-specific language extensions.
-Compiler warnings help catch mistakes while keeping the build portable.
-
-CTest launches the executable and checks its startup banner and exit status.
-This is a smoke test of build integration, not a unit test of search behavior.
-GoogleTest will test individual modules as they are implemented.
-
-The project uses value ownership and standard containers by default. RAII and
-smart pointers will be introduced where actual resource ownership needs them,
-not added to an initialization executable without a reason.
+These folders remain placeholders. Phase 2 does not build an index or answer
+search queries. Runtime tests must pass before this phase is considered verified.
