@@ -2,9 +2,9 @@
 
 A local document content search engine being built incrementally in C++17.
 
-Phase 2 is implemented and verified: recursive file discovery and TXT, PDF, and
-DOCX text extraction. Build and runtime tests pass in Windows and Linux CI.
-Search and indexing are not available yet.
+Findex discovers and extracts TXT, PDF, and DOCX documents. Phase 3 adds
+tokenization, Unicode lowercase normalization, and configurable stop-word
+filtering. Search and indexing are not available yet.
 
 ## Build on Windows
 
@@ -25,6 +25,7 @@ cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 .\build\findex.exe scan .\data\samples
 .\build\findex.exe extract .\data\samples
+.\build\findex.exe process .\data\samples
 ```
 
 For Visual Studio, use a separate build directory with its generator and add
@@ -61,6 +62,14 @@ Keep its accompanying libraries and data installed.
   absolute paths, normalized extensions, and sizes.
 - `findex extract <directory>`: print extracted text and warnings for each
   discovered file, continuing after individual extraction failures.
+- `findex process <directory>`: extract text, print token counts, and list
+  searchable normalized terms with their original zero-based word positions.
+
+For text `The JAVA and C++ threads.`, processing produces five total tokens and
+three searchable tokens: `1: java`, `3: c++`, `4: threads`. The gaps preserve
+the positions of removed stop words. The library also retains the full token
+stream so future phrase search can check stop words rather than losing them.
+See [Phase 3 design and examples](docs/text-processing.md) for exact rules.
 
 Quote directory names containing spaces. Exit status is 0 for success,
 1 for scan/extraction errors, and 2 for invalid arguments. An empty directory
@@ -97,6 +106,10 @@ errors through `ExtractionResult` instead of terminating the batch.
 GoogleTests. CTest also checks help output, extraction of the three samples,
 invalid command/root exit codes, and continuation after a corrupt document.
 Process tests check real child-process timeouts and successful/failed exit codes.
+`tests/test_text_processor.cpp` tests tokenization, original positions and byte
+spans, lowercase mappings, stop-word options, malformed UTF-8, and the complete
+extraction-to-processing path for all three formats. A separate CLI check tests
+processing output and continuation after a bad file.
 Symlink tests skip if the OS denies link creation. The unreadable-directory
 case is POSIX-only and skips when the user can bypass permissions.
 
@@ -114,6 +127,8 @@ passed on Ubuntu 24.04 and Windows Server 2022 for implementation commit
 entries: GoogleTests, CLI help, sample extraction, and CLI error handling.
 The workflow runs automatically on pushes and pull requests.
 
+Phase 3 compiles locally; its new tests are awaiting CI verification.
+
 The local Windows GCC build also succeeds. This development machine's Windows
 Application Control still blocks launching its generated executables. That is
 a local execution restriction, not a passing local test result; the runtime
@@ -128,6 +143,8 @@ complexity, and the rationale for the extraction dependencies.
 - `include/core/Document.h`: common document, metadata, and issue values.
 - `include/utils/` and `src/utils/`: scanner and process runner.
 - `include/extraction/` and `src/extraction/`: format dispatch and extraction.
+- `include/processing/TextProcessor.h`: token/result types and processor options.
+- `src/processing/`: tokenizer and checked-in Unicode character data.
 - `src/main.cpp`: command-line argument handling and batch presentation.
 - `tests/`: GoogleTest coverage and error-case fixtures.
 - `data/samples/`: TXT, PDF, and DOCX examples.
@@ -137,14 +154,14 @@ complexity, and the rationale for the extraction dependencies.
 
 1. Project initialization.
 2. File scanning and document extraction (complete and verified in CI).
-3. Text processing and normalization.
+3. Text processing and normalization (implemented; verification in progress).
 4. Positional inverted indexing.
 5. Keyword, phrase, and Boolean search.
 6. Ranking and snippets.
 7. SQLite persistence and updates.
 8. Benchmarks, optimization, and final documentation.
 
-Phase 3 has not started. No search or performance claims are made yet.
+Phase 4 has not started. No search or performance claims are made yet.
 
 Fixture review: both PDF pages were rendered and inspected. The single-page
 DOCX sample was visually inspected in Microsoft Word at 100% zoom, including

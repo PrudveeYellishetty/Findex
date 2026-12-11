@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Findex VERSION 0.2.0 LANGUAGES C CXX)
+project(Findex VERSION 0.3.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -20,7 +20,7 @@ find_program(FINDEX_PDFTOTEXT NAMES pdftotext REQUIRED)
 configure_file(cmake/Config.h.in generated/Config.h @ONLY)
 
 add_library(findex_core src/utils/FileScanner.cpp src/utils/Process.cpp
-    src/extraction/DocumentExtractor.cpp)
+    src/extraction/DocumentExtractor.cpp src/processing/TextProcessor.cpp)
 target_include_directories(findex_core PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_features(findex_core PUBLIC cxx_std_17)
 target_link_libraries(findex_core PRIVATE miniz pugixml::pugixml)
@@ -45,13 +45,20 @@ if(BUILD_TESTING)
     target_compile_definitions(findex_tests PRIVATE FINDEX_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/samples")
     target_compile_definitions(findex_tests PRIVATE FINDEX_TEST_CMAKE="${CMAKE_COMMAND}")
     add_test(NAME phase2 COMMAND findex_tests)
+    add_executable(findex_processing_tests tests/test_text_processor.cpp)
+    target_link_libraries(findex_processing_tests PRIVATE findex_core GTest::gtest_main)
+    target_compile_definitions(findex_processing_tests PRIVATE FINDEX_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/samples")
+    add_test(NAME phase3 COMMAND findex_processing_tests)
     add_test(NAME cli_help COMMAND findex --help)
-    set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "Findex 0.2.0")
+    set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "Findex 0.3.0")
     add_test(NAME cli_extract_samples COMMAND findex extract "${CMAKE_CURRENT_SOURCE_DIR}/data/samples")
     set_tests_properties(cli_extract_samples PROPERTIES PASS_REGULAR_EXPRESSION "Extracted: 3. failed: 0")
     add_test(NAME cli_error_handling COMMAND "${CMAKE_COMMAND}"
         "-DFINDEX=$<TARGET_FILE:findex>" "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-fixtures"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake")
+    add_test(NAME cli_processing COMMAND "${CMAKE_COMMAND}"
+        "-DFINDEX=$<TARGET_FILE:findex>" "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/processing-fixtures"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_processing_cli.cmake")
 endif()
 
 if(MINGW)

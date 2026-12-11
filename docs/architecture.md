@@ -2,7 +2,7 @@
 
 ## Current data flow
 
-`main -> FileScanner -> DocumentInfo[] -> DocumentExtractor -> Document`
+`main -> FileScanner -> DocumentInfo[] -> DocumentExtractor -> Document -> TextProcessor`
 
 `FileScanner::scan` walks a directory tree and returns both supported files and
 per-path issues. A vector acts as a stack of directories still to visit. This
@@ -76,11 +76,24 @@ input/XML sizes. Namespace lookup adds work proportional to nesting depth,
 which is capped at 256. PDF time and memory depend on Poppler and document
 complexity. These are algorithmic descriptions, not measured benchmarks.
 
+## Text processing (Phase 3)
+
+`TextProcessor::process` converts UTF-8 text into `ProcessedText`. Each `Token`
+owns a normalized term and records an ordinal plus its original UTF-8 byte span.
+The result retains every token; `searchableTokenIndices` selects non-stop words
+without copying token strings or renumbering positions. The future index can
+use this selection for keyword retrieval and the complete stream for phrases.
+
+Tokenization, UTF-8 validation, lowercase lookup, punctuation handling, and
+stop-word filtering are implemented in C++. Checked-in Unicode 15.0.0 tables
+provide character categories and lowercase mappings, without runtime Python
+or an external text-processing library. See [text-processing.md](text-processing.md)
+for the rules, limitations, complexity, and worked examples.
+
 ## Later modules
 
 | Module | Planned responsibility |
 | --- | --- |
-| processing | Tokenization, normalization, stop words |
 | indexing | Document registration and term/document/position mapping |
 | search | Query parsing, candidate retrieval, and ranking |
 | storage | SQLite persistence and index restoration |
