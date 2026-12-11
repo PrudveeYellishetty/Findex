@@ -2,9 +2,9 @@
 
 A local document content search engine being built incrementally in C++17.
 
-Phase 2 source code is in place: recursive file discovery and TXT, PDF, and
-DOCX text extraction. The Windows build succeeds, but runtime verification is
-blocked by Windows Application Control. Search and indexing are not available.
+Phase 2 is implemented and verified: recursive file discovery and TXT, PDF, and
+DOCX text extraction. Build and runtime tests pass in Windows and Linux CI.
+Search and indexing are not available yet.
 
 ## Build on Windows
 
@@ -43,7 +43,8 @@ ctest --test-dir build --output-on-failure
 ./build/findex extract ./data/samples
 ```
 
-Linux/macOS build and runtime paths have not been verified in this workspace.
+Linux and Windows builds and runtime behavior are verified in CI. macOS has
+not been tested.
 
 CMake downloads pinned source revisions of miniz 3.1.0, pugixml 1.15, and
 GoogleTest 1.17.0 on the first configuration. Subsequent builds reuse them in
@@ -93,7 +94,9 @@ errors through `ExtractionResult` instead of terminating the batch.
 ## Tests and fixtures
 
 `tests/test_phase2.cpp` contains scanner, encoding, DOCX, PDF, and error-path
-GoogleTests. CTest also checks help output and extraction of the three samples.
+GoogleTests. CTest also checks help output, extraction of the three samples,
+invalid command/root exit codes, and continuation after a corrupt document.
+Process tests check real child-process timeouts and successful/failed exit codes.
 Symlink tests skip if the OS denies link creation. The unreadable-directory
 case is POSIX-only and skips when the user can bypass permissions.
 
@@ -105,15 +108,17 @@ for fixture generation, not to build or run Findex.
 
 ## Verification status
 
-- Windows configuration and compilation succeeded using CMake 4.4.4 and GCC 16.2.0.
-- Both the application and GoogleTest executable linked successfully.
-- Windows Application Control prevented these executables from starting.
-- CTest discovered three test entries, but all were **Not Run**; no C++ runtime
-  tests are claimed as passing.
+The [Phase 2 CI run](https://github.com/PrudveeYellishetty/Findex/actions/runs/48848730489)
+passed on Ubuntu 24.04 and Windows Server 2022 for implementation commit
+`4d6d66e`. Both jobs built the application and tests, then passed all four CTest
+entries: GoogleTests, CLI help, sample extraction, and CLI error handling.
+The workflow runs automatically on pushes and pull requests.
 
-Run the commands above once execution is permitted by the machine's application
-policy. Phase 2 is not marked verified until those tests pass. Codex tool
-approvals and Windows Application Control are separate permissions systems.
+The local Windows GCC build also succeeds. This development machine's Windows
+Application Control still blocks launching its generated executables. That is
+a local execution restriction, not a passing local test result; the runtime
+verification above comes from CI. Codex tool approvals do not override Windows
+Application Control.
 
 ## Project structure and learning notes
 
@@ -131,7 +136,7 @@ complexity, and the rationale for the extraction dependencies.
 ## Roadmap
 
 1. Project initialization.
-2. File scanning and document extraction (source/build done; runtime verification blocked).
+2. File scanning and document extraction (complete and verified in CI).
 3. Text processing and normalization.
 4. Positional inverted indexing.
 5. Keyword, phrase, and Boolean search.
@@ -141,8 +146,8 @@ complexity, and the rationale for the extraction dependencies.
 
 Phase 3 has not started. No search or performance claims are made yet.
 
-Fixture review: both pages of the sample PDF were rendered and visually
-inspected, and standalone Poppler extraction recovered their text. This checks
-the fixture and external utility, not the blocked C++ extraction code. The
-DOCX fixture was generated with python-docx; its visual rendering remains
-unverified because the document renderer could not find LibreOffice.
+Fixture review: both PDF pages were rendered and inspected. The single-page
+DOCX sample was visually inspected in Microsoft Word at 100% zoom, including
+its Unicode text, line break, and table. CI also exercises the real C++
+extractors against both samples. Git marks PDF and DOCX fixtures as binary to
+preserve their bytes across operating systems.

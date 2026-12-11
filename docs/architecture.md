@@ -86,4 +86,6 @@ complexity. These are algorithmic descriptions, not measured benchmarks.
 | storage | SQLite persistence and index restoration |
 
 These folders remain placeholders. Phase 2 does not build an index or answer
-search queries. Runtime tests must pass before this phase is considered verified.
+search queries. Phase 2 builds and runtime tests pass in Windows and Linux CI;
+the README links the verification run and documents the remaining local Windows
+Application Control restriction.
